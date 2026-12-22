@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/CMakeFiles/bw_tree-populate"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/CMakeFiles/bw_tree-populate.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/CMakeFiles/bw_tree-populate-complete.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/bw_tree-populate-prefix/src/bw_tree-populate-stamp/bw_tree-populate-build.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/bw_tree-populate-prefix/src/bw_tree-populate-stamp/bw_tree-populate-configure.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/bw_tree-populate-prefix/src/bw_tree-populate-stamp/bw_tree-populate-download.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/bw_tree-populate-prefix/src/bw_tree-populate-stamp/bw_tree-populate-install.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/bw_tree-populate-prefix/src/bw_tree-populate-stamp/bw_tree-populate-mkdir.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/bw_tree-populate-prefix/src/bw_tree-populate-stamp/bw_tree-populate-patch.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/bw_tree-populate-prefix/src/bw_tree-populate-stamp/bw_tree-populate-test.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/bw_tree-subbuild/bw_tree-populate-prefix/src/bw_tree-populate-stamp/bw_tree-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"bw_tree-populate"
+		],
+		"name" : "bw_tree-populate"
+	}
+}

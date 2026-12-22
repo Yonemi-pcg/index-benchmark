@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/memory-manager-subbuild/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

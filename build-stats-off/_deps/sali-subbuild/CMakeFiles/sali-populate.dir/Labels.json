@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/CMakeFiles/sali-populate"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/CMakeFiles/sali-populate.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/CMakeFiles/sali-populate-complete.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/sali-populate-prefix/src/sali-populate-stamp/sali-populate-build.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/sali-populate-prefix/src/sali-populate-stamp/sali-populate-configure.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/sali-populate-prefix/src/sali-populate-stamp/sali-populate-download.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/sali-populate-prefix/src/sali-populate-stamp/sali-populate-install.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/sali-populate-prefix/src/sali-populate-stamp/sali-populate-mkdir.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/sali-populate-prefix/src/sali-populate-stamp/sali-populate-patch.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/sali-populate-prefix/src/sali-populate-stamp/sali-populate-test.rule"
+		},
+		{
+			"file" : "/home/yonemitsu/index/index-benchmark/build-stats-off/_deps/sali-subbuild/sali-populate-prefix/src/sali-populate-stamp/sali-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"sali-populate"
+		],
+		"name" : "sali-populate"
+	}
+}
