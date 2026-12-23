@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/yonemitsu/index/index-benchmark/build-retry/_deps/b_tree-subbuild/cmake_install.cmake"
+	],
+	"Parallel" : false
+}
