@@ -1,0 +1,556 @@
+diff --git a/bin/plot.py b/bin/plot.py
+index dc220e6..06cdf61 100755
+--- a/bin/plot.py
++++ b/bin/plot.py
+@@ -129,6 +129,7 @@ UNITS = {
+     "ops": [(1, "ops/s"), (1e3, "Kops/s"), (1e6, "Mops/s"), (1e9, "Gops/s")],
+     "time": [(1, "ns"), (1e3, "µs"), (1e6, "ms"), (1e9, "s")],
+     "bytes": [(1, "B"), (2**10, "KiB"), (2**20, "MiB"), (2**30, "GiB")],
++    "restarts": [(1, "restarts/op")],
+ }
+ 
+ # styles distinguishable in grayscale (Okabe-Ito colors with markers/patterns)
+@@ -309,6 +310,11 @@ class MetricSpec:
+         """Return a default axis label without units."""
+         if self.metric == "Throughput":
+             return "Throughput" if self.op in (None, "Total") else f"{self.op} throughput"
++        if self.metric == "Restarts":
++            if self.op in (None, "Total"):
++                return "Restarts"
++            causes = {"ReadLocked": "Read restarts (locked)", "ReadVersion": "Read restarts (modified)"}
++            return causes.get(self.op, f"{self.op} restarts")
+         if self.metric == "Memory":
+             if self.op is None:
+                 return "Memory"
+@@ -357,6 +363,12 @@ def parse_metric_spec(
+         op = resolve_op(parts[0] if parts else None, "Total")
+         return MetricSpec("Throughput", op, "Avg", "ops")
+ 
++    if name == "restarts":
++        if len(parts) > 1:
++            raise ValueError(f"invalid metric specification in {option}: {spec}")
++        op = resolve_op(parts[0] if parts else None, "Total")
++        return MetricSpec("Restarts", op, "PerOp", "restarts")
++
+     if name == "memory":
+         if len(parts) > 1:
+             raise ValueError(f"invalid metric specification in {option}: {spec}")
+@@ -388,7 +400,7 @@ def parse_metric_spec(
+             )
+         return MetricSpec("Latency", resolve_op(op, "Total"), quantile, "time")
+ 
+-    raise ValueError(f"unknown metric in {option}: {name} (use throughput, latency, or memory)")
++    raise ValueError(f"unknown metric in {option}: {name} (use throughput, latency, memory, or restarts)")
+ 
+ 
+ def parse_box_quantiles(
+@@ -1042,7 +1054,9 @@ def build_parser() -> argparse.ArgumentParser:
+     parser.add_argument(
+         "-y",
+         help="a metric: throughput[:OP], latency[:OP]:QUANTILE, latency[:OP] (with -x "
+-        "percentile or --kind box), or memory[:Used|Allocated] (OP defaults to Total; omit it "
++        "percentile or --kind box), memory[:Used|Allocated], or restarts[:OP] (restarts per "
++        "operation from bin/run_retry_stats.sh; OP also accepts ReadLocked and ReadVersion) "
++        "(OP defaults to Total; omit it "
+         f"if -x, --series, or --along is '{OP}')",
+     )
+     parser.add_argument(
+diff --git a/bin/run_retry_stats.sh b/bin/run_retry_stats.sh
+new file mode 100755
+index 0000000..224791a
+--- /dev/null
++++ b/bin/run_retry_stats.sh
+@@ -0,0 +1,130 @@
++#!/usr/bin/env bash
++# Measure throughput and concurrency-control restarts over skew parameters, key
++# locality, and write ratios.
++#
++# Usage:
++#   ./bin/run_retry_stats.sh <bench_bin> <config> [impl_suffix] > results.csv
++#
++#   <bench_bin>  : a path to run_bench built with -DINDEX_BENCH_RETRY_STATS=ON
++#   <config>     : a configuration file in the same format as the one of
++#                  `run_skew_locality.sh` (bench.env + SKEW_CANDIDATES,
++#                  LOCALITY_CANDIDATES, WRITE_RATIO_CANDIDATES, INDEX_SIZE,
++#                  DURATION, READ_OP, and WRITE_OP)
++#   [impl_suffix]: appended to implementation names (e.g., "-nostats")
++#
++# Output columns (CSV without headers; the same layout as `run_skew_locality.sh`):
++#   locality,skew,write_ratio,impl,thread,metric,op,stat,value
++#
++# In addition to the outputs of run_bench, each run adds the following rows:
++#   metric=Restarts, stat=PerOp, op=Read|Update|Total|ReadLocked|ReadVersion
++#     value: the number of restarts divided by the number of operations
++#     (ReadLocked/ReadVersion: restarts of reads by their causes, ALEX-OLC only)
++#   metric=Count, stat=Total, op=<counter name>
++#     value: the raw counter (e.g., op=read_ops, op=update_restarts)
++set -euo pipefail
++
++if [ ${#} -lt 2 ]; then
++  sed -n '2,24p' "${0}" 1>&2
++  exit 1
++fi
++
++BENCH_BIN="${1}"
++CONFIG_ENV="${2}"
++IMPL_SUFFIX="${3:-}"
++
++# shellcheck source=bench.env
++source "${CONFIG_ENV}"
++
++BENCH_OPTS=("--csv" "--timeout" "${BENCH_TIME_OUT}" "--page-size" "${PAGE_SIZE:-4096}")
++if [ -n "${SEED:-}" ]; then
++  BENCH_OPTS+=("--seed" "${SEED}")
++fi
++
++TMP_DIR="$(mktemp -d --tmpdir index_bench-XXXXXXXX)"
++trap 'rm -rf "${TMP_DIR}"' EXIT
++TMP_WLD="${TMP_DIR}/workload.yaml"
++TMP_OUT="${TMP_DIR}/stdout.csv"
++TMP_ERR="${TMP_DIR}/stderr.txt"
++
++for LOCALITY in ${LOCALITY_CANDIDATES}; do
++  for SKEW in ${SKEW_CANDIDATES}; do
++    for W_RATIO in ${WRITE_RATIO_CANDIDATES}; do
++      R_RATIO=$(echo "1 - ${W_RATIO}" | bc | sed "s/^\./0./g")
++      if [ "$(echo "${W_RATIO} == 0" | bc)" -eq 1 ]; then
++        RATIOS="{ ${READ_OP}: 1.0 }"
++      else
++        RATIOS="{ ${READ_OP}: ${R_RATIO}, ${WRITE_OP}: ${W_RATIO} }"
++      fi
++      cat << EOS > "${TMP_WLD}"
++workload: zipf
++
++operations:
++  - ratios: ${RATIOS}
++    scan_size: null
++    per_thread: false
++    skew_parameter: ${SKEW}
++    duration: ${DURATION}
++
++vary_hot_spot: false
++
++initialization:
++  use_all_cores: true
++  use_bulkload: true
++
++dataset:
++  type: integer
++  src:
++    type: simulation
++    path: null
++  num: ${INDEX_SIZE}
++  has_locality: ${LOCALITY}
++EOS
++      echo "[$(date '+%F %T')] locality=${LOCALITY} skew=${SKEW} write_ratio=${W_RATIO}" 1>&2
++      PREFIX="${LOCALITY},${SKEW},${W_RATIO}"
++
++      for IMPL in ${IMPL_CANDIDATES}; do
++        LABEL="${IMPL}${IMPL_SUFFIX}"
++        for THREAD_NUM in ${THREAD_CANDIDATES}; do
++          for _ in $(seq "${BENCH_REPEAT_COUNT}"); do
++            if ! "${BENCH_BIN}" "--${IMPL}" "--num-thread" "${THREAD_NUM}" \
++              "${BENCH_OPTS[@]}" "${TMP_WLD}" > "${TMP_OUT}" 2> "${TMP_ERR}"; then
++              echo "  [WARN] ${LABEL} with ${THREAD_NUM} threads failed:" 1>&2
++              sed 's/^/    /' "${TMP_ERR}" 1>&2
++              continue
++            fi
++            sed "s/^/${PREFIX},${LABEL},${THREAD_NUM},/" "${TMP_OUT}"
++
++            STATS="$(grep '^\[retry_stats\]' "${TMP_ERR}" || true)"
++            if [ -z "${STATS}" ]; then
++              echo "  [WARN] no retry stats from ${LABEL} (built without INDEX_BENCH_RETRY_STATS=ON?)" 1>&2
++              continue
++            fi
++            echo "${STATS}" | awk -v prefix="${PREFIX},${LABEL},${THREAD_NUM}" '
++              {
++                for (i = 2; i <= NF; ++i) {
++                  split($i, kv, "=")
++                  c[kv[1]] = kv[2]
++                  printf "%s,Count,%s,Total,%s\n", prefix, kv[1], kv[2]
++                }
++                ops = c["read_ops"] + c["update_ops"]
++                if (c["read_ops"] > 0) {
++                  printf "%s,Restarts,Read,PerOp,%.9g\n", prefix, c["read_restarts"] / c["read_ops"]
++                  # only ALEX-OLC counts the causes of restarts (SALI leaves them zero)
++                  if (c["read_restarts_locked"] + c["read_restarts_version"] == c["read_restarts"]) {
++                    printf "%s,Restarts,ReadLocked,PerOp,%.9g\n", prefix, c["read_restarts_locked"] / c["read_ops"]
++                    printf "%s,Restarts,ReadVersion,PerOp,%.9g\n", prefix, c["read_restarts_version"] / c["read_ops"]
++                  }
++                }
++                if (c["update_ops"] > 0) {
++                  printf "%s,Restarts,Update,PerOp,%.9g\n", prefix, c["update_restarts"] / c["update_ops"]
++                }
++                if (ops > 0) {
++                  printf "%s,Restarts,Total,PerOp,%.9g\n", prefix, (c["read_restarts"] + c["update_restarts"]) / ops
++                }
++              }'
++          done
++        done
++      done
++    done
++  done
++done
+diff --git a/cmake/competitor.cmake b/cmake/competitor.cmake
+index f57a8bc..7d0ea82 100644
+--- a/cmake/competitor.cmake
++++ b/cmake/competitor.cmake
+@@ -132,3 +132,37 @@ function(index_bench_suppress_output)
+     file(WRITE "${FILE}" "#include \"wrappers/null_output.hpp\"\n${CONTENT}")
+   endforeach()
+ endfunction()
++
++#------------------------------------------------------------------------------#
++# Counters of concurrency-control retries
++#------------------------------------------------------------------------------#
++# `INDEX_BENCH_RETRY_STATS=ON` counts operations and their restarts caused by
++# concurrency conflicts in patched competitors (ALEX-OLC and SALI), and prints
++# the totals to the standard error at process exit (see
++# `include/wrappers/retry_stats.hpp`). The counting code is always inserted into
++# the fetched sources, but it is a no-op unless this option is enabled.
++
++option(
++  INDEX_BENCH_RETRY_STATS
++  "Count restarts caused by concurrency conflicts in ALEX-OLC and SALI"
++  OFF
++)
++
++# Apply `competitors/<name>/retry_stats.patch` to fetched sources once. The
++# patch is applied separately from other patches to handle previously patched
++# sources, and `MARKER_FILE` is checked to avoid applying it twice.
++function(index_bench_apply_retry_stats_patch NAME SOURCE_ROOT MARKER_FILE)
++  file(READ "${MARKER_FILE}" CONTENT)
++  if(CONTENT MATCHES "wrappers/retry_stats.hpp")
++    return()
++  endif()
++  execute_process(
++    COMMAND git apply --whitespace=nowarn "${PROJECT_SOURCE_DIR}/competitors/${NAME}/retry_stats.patch"
++    WORKING_DIRECTORY "${SOURCE_ROOT}"
++    RESULT_VARIABLE PATCH_RESULT
++  )
++  if(NOT PATCH_RESULT EQUAL 0)
++    message(FATAL_ERROR "[${NAME}] Failed to apply `retry_stats.patch`.")
++  endif()
++  message(STATUS "[${NAME}] Counters of concurrency-control retries have been inserted.")
++endfunction()
+diff --git a/competitors/alex_olc/competitor.cmake b/competitors/alex_olc/competitor.cmake
+index b0b8eab..e7e2355 100644
+--- a/competitors/alex_olc/competitor.cmake
++++ b/competitors/alex_olc/competitor.cmake
+@@ -74,6 +74,13 @@ if(NOT CONTENT MATCHES "INDEX_BENCH_ALEX_OLC_NO_LOOKUP_STATS")
+   file(WRITE "${SOURCE_DIR}/alex_nodes.h" "${CONTENT}")
+ endif()
+ 
++# insert counters of concurrency-control retries (see `retry_stats.patch` and
++# `include/wrappers/retry_stats.hpp`); they are compiled only with
++# `INDEX_BENCH_RETRY_STATS=ON`
++index_bench_apply_retry_stats_patch(
++  "${COMPETITOR}" "${${COMPETITOR}_SOURCE_DIR}" "${SOURCE_DIR}/alex_nodes.h"
++)
++
+ #------------------------------------------------------------------------------#
+ # Build targets
+ #------------------------------------------------------------------------------#
+@@ -95,6 +102,9 @@ if(NOT TARGET ${ORGANIZATION}::${COMPETITOR})
+       INDEX_BENCH_ALEX_OLC_NO_LOOKUP_STATS
+     )
+   endif()
++  if(${INDEX_BENCH_RETRY_STATS})
++    target_compile_definitions(${COMPETITOR} INTERFACE INDEX_BENCH_RETRY_STATS)
++  endif()
+ endif()
+ 
+ #------------------------------------------------------------------------------#
+diff --git a/competitors/alex_olc/retry_stats.patch b/competitors/alex_olc/retry_stats.patch
+new file mode 100644
+index 0000000..00f963c
+--- /dev/null
++++ b/competitors/alex_olc/retry_stats.patch
+@@ -0,0 +1,67 @@
++diff --git a/src/alex.h b/src/alex.h
++index a549315..e1ed805 100644
++--- a/src/alex.h
+++++ b/src/alex.h
++@@ -1325,6 +1325,7 @@ public:
++   // This avoids the overhead of creating an iterator
++   // Returns null pointer if there is no exact match of the key
++   bool get_payload(const T &key, P *payload) const {
+++    INDEX_BENCH_RETRY_STATS_INC(kReadOps);
++     EpochGuard guard;
++     do {
++       data_node_type *leaf = get_leaf(key);
++@@ -1332,10 +1333,12 @@ public:
++       auto ret_flag = leaf->find_payload(key, payload, &found);
++       if (ret_flag == true)
++         return found; // ret_flag == true means no concurrency conlict occurs
+++      INDEX_BENCH_RETRY_STATS_INC(kReadRestarts);
++     } while (true);
++   }
++ 
++   bool update(const T &key, const P &payload) const {
+++    INDEX_BENCH_RETRY_STATS_INC(kUpdateOps);
++     EpochGuard guard;
++     do {
++       data_node_type *leaf = get_leaf(key);
++@@ -1343,6 +1346,7 @@ public:
++       auto ret_flag = leaf->update(key, payload, &updated);
++       if (ret_flag == true)
++         return updated; // ret_flag == true means no concurrency conlict occurs
+++      INDEX_BENCH_RETRY_STATS_INC(kUpdateRestarts);
++     } while (true);
++   }
++ 
++diff --git a/src/alex_nodes.h b/src/alex_nodes.h
++index f02a90c..bfb8eb2 100644
++--- a/src/alex_nodes.h
+++++ b/src/alex_nodes.h
++@@ -1,4 +1,5 @@
++ #include "wrappers/null_output.hpp"
+++#include "wrappers/retry_stats.hpp"
++ // Copyright (c) Microsoft Corporation.
++ // Licensed under the MIT license.
++ 
++@@ -1584,8 +1585,10 @@ public:
++   bool find_payload(const T &key, P *payload, bool *found) {
++     uint32_t version;
++     if (test_lock_set(
++-            version)) // Test whether the lock is set and record the version
+++            version)) { // Test whether the lock is set and record the version
+++      INDEX_BENCH_RETRY_STATS_INC(kReadRestartsLocked);
++       return false;
+++    }
++ #ifndef INDEX_BENCH_ALEX_OLC_NO_LOOKUP_STATS
++     num_lookups_++;
++ #endif
++@@ -1600,8 +1603,10 @@ public:
++       *found = false;
++     }
++     if (test_lock_version_change(
++-            version)) // Test whether the version is changed or not
+++            version)) { // Test whether the version is changed or not
+++      INDEX_BENCH_RETRY_STATS_INC(kReadRestartsVersion);
++       return false;
+++    }
++     return true;
++   }
++ 
+diff --git a/competitors/sali/competitor.cmake b/competitors/sali/competitor.cmake
+index 9600b6c..b107e60 100644
+--- a/competitors/sali/competitor.cmake
++++ b/competitors/sali/competitor.cmake
+@@ -37,6 +37,13 @@ if(NOT EXISTS "${PATCHED_FLAG}")
+   message(STATUS "[${COMPETITOR}] The fetched sources have been patched.")
+ endif()
+ 
++# insert counters of concurrency-control retries (see `retry_stats.patch` and
++# `include/wrappers/retry_stats.hpp`); they are compiled only with
++# `INDEX_BENCH_RETRY_STATS=ON`
++index_bench_apply_retry_stats_patch(
++  "${COMPETITOR}" "${${COMPETITOR}_SOURCE_DIR}" "${SOURCE_DIR}/sali.h"
++)
++
+ #------------------------------------------------------------------------------#
+ # Build targets
+ #------------------------------------------------------------------------------#
+@@ -53,6 +60,9 @@ if(NOT TARGET ${ORGANIZATION}::${COMPETITOR})
+   target_link_libraries(${COMPETITOR} INTERFACE
+     TBB::tbb
+   )
++  if(${INDEX_BENCH_RETRY_STATS})
++    target_compile_definitions(${COMPETITOR} INTERFACE INDEX_BENCH_RETRY_STATS)
++  endif()
+ endif()
+ 
+ #------------------------------------------------------------------------------#
+diff --git a/competitors/sali/retry_stats.patch b/competitors/sali/retry_stats.patch
+new file mode 100644
+index 0000000..ed1518e
+--- /dev/null
++++ b/competitors/sali/retry_stats.patch
+@@ -0,0 +1,42 @@
++diff --git a/src/core/sali.h b/src/core/sali.h
++index aca807f..4728f91 100644
++--- a/src/core/sali.h
+++++ b/src/core/sali.h
++@@ -1,4 +1,5 @@
++ #include "wrappers/null_output.hpp"
+++#include "wrappers/retry_stats.hpp"
++ #ifndef __SALI_H__
++ #define __SALI_H__
++ 
++@@ -520,11 +521,14 @@ public:
++     }
++ 
++     bool at(const T &key, P &value) {
+++      INDEX_BENCH_RETRY_STATS_INC(kReadOps);
++       EpochGuard guard(this);
++       int restartCount = 0;
++       restart:
++-      if (restartCount++)
+++      if (restartCount++) {
+++        INDEX_BENCH_RETRY_STATS_INC(kReadRestarts);
++         yield(restartCount);
+++      }
++       bool needRestart = false;
++ 
++       // for lock coupling
++@@ -846,11 +850,14 @@ public:
++     }
++ 
++     bool update(const T &key, const P &value) {
+++      INDEX_BENCH_RETRY_STATS_INC(kUpdateOps);
++       EpochGuard guard(this);
++       int restartCount = 0;
++       restart:
++-      if (restartCount++)
+++      if (restartCount++) {
+++        INDEX_BENCH_RETRY_STATS_INC(kUpdateRestarts);
++         yield(restartCount);
+++      }
++       bool needRestart = false;
++ 
++       // for lock coupling
+diff --git a/include/wrappers/retry_stats.hpp b/include/wrappers/retry_stats.hpp
+new file mode 100644
+index 0000000..4557197
+--- /dev/null
++++ b/include/wrappers/retry_stats.hpp
+@@ -0,0 +1,138 @@
++/*
++ * Copyright 2026 Database Group, Nagoya University
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#ifndef INDEX_BENCHMARK_WRAPPERS_RETRY_STATS_HPP_
++#define INDEX_BENCHMARK_WRAPPERS_RETRY_STATS_HPP_
++
++/*############################################################################*
++ * Counters of concurrency-control retries in competitors
++ *############################################################################*/
++// Patched competitors (ALEX-OLC and SALI) call `INDEX_BENCH_RETRY_STATS_INC` at
++// the start of each operation and at each restart caused by a concurrency
++// conflict. Each thread counts events in its own thread-local counters without
++// any synchronization, and adds them to global ones when the thread exits.
++// The totals are printed to the standard error at process exit as follows:
++//
++//   [retry_stats] read_ops=... read_restarts=... ... update_restarts=...
++//
++// The counters are compiled only if `INDEX_BENCH_RETRY_STATS` is defined (i.e.,
++// `-DINDEX_BENCH_RETRY_STATS=ON` in CMake); otherwise, the macro is a no-op.
++
++#ifdef INDEX_BENCH_RETRY_STATS
++
++// C++ standard libraries
++#include <atomic>
++#include <cstddef>
++#include <cstdint>
++#include <cstdio>
++
++namespace dbgroup::index_bench::retry_stats
++{
++/// @brief The kinds of counted events.
++enum Counter : size_t {
++  /// The number of read (lookup) operations.
++  kReadOps = 0,
++  /// The number of restarts of read operations for any reason.
++  kReadRestarts,
++  /// Restarts because a target node was locked by a writer (ALEX-OLC only).
++  kReadRestartsLocked,
++  /// Restarts because a target node was modified during reading (ALEX-OLC only).
++  kReadRestartsVersion,
++  /// The number of update operations.
++  kUpdateOps,
++  /// The number of restarts of update operations (e.g., failed lock attempts).
++  kUpdateRestarts,
++  /// The number of counter kinds.
++  kCounterNum,
++};
++
++/// @brief Labels of counters in outputs.
++inline constexpr const char *kLabels[kCounterNum] = {
++    "read_ops",       "read_restarts", "read_restarts_locked", "read_restarts_version",
++    "update_ops",     "update_restarts",
++};
++
++/// @brief Global counters to accumulate thread-local ones.
++inline std::atomic_uint64_t global_counters[kCounterNum]{};
++
++/**
++ * @brief Thread-local counters that are flushed into global ones at thread exit.
++ *
++ */
++struct alignas(64) LocalCounters {
++  uint64_t cnt[kCounterNum]{};
++
++  ~LocalCounters()
++  {
++    for (size_t i = 0; i < kCounterNum; ++i) {
++      if (cnt[i] > 0) {
++        global_counters[i].fetch_add(cnt[i], std::memory_order_relaxed);
++      }
++    }
++  }
++};
++
++/**
++ * @return The counters of the calling thread.
++ */
++inline auto
++Local()  //
++    -> LocalCounters &
++{
++  thread_local LocalCounters counters{};
++  return counters;
++}
++
++/**
++ * @brief A reporter that prints the global counters at process exit.
++ *
++ * @note The destructors of thread-local counters in worker threads run when
++ * they are joined, and those in the main thread run before this destructor.
++ */
++struct Reporter {
++  ~Reporter()
++  {
++    uint64_t sum = 0;
++    for (size_t i = 0; i < kCounterNum; ++i) {
++      sum += global_counters[i].load(std::memory_order_relaxed);
++    }
++    if (sum == 0) return;  // no instrumented operation was performed
++
++    std::fprintf(stderr, "[retry_stats]");
++    for (size_t i = 0; i < kCounterNum; ++i) {
++      std::fprintf(stderr, " %s=%llu", kLabels[i],
++                   static_cast<unsigned long long>(  // NOLINT
++                       global_counters[i].load(std::memory_order_relaxed)));
++    }
++    std::fprintf(stderr, "\n");
++  }
++};
++
++/// @brief The reporter instance shared by all the translation units.
++inline Reporter reporter{};
++
++}  // namespace dbgroup::index_bench::retry_stats
++
++#define INDEX_BENCH_RETRY_STATS_INC(kind) \
++  (++::dbgroup::index_bench::retry_stats::Local().cnt[::dbgroup::index_bench::retry_stats::kind])
++
++#else  // INDEX_BENCH_RETRY_STATS
++
++#define INDEX_BENCH_RETRY_STATS_INC(kind) ((void)0)
++
++#endif  // INDEX_BENCH_RETRY_STATS
++
++#endif  // INDEX_BENCHMARK_WRAPPERS_RETRY_STATS_HPP_
