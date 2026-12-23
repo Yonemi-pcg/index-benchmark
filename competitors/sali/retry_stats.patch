@@ -1,0 +1,42 @@
+diff --git a/src/core/sali.h b/src/core/sali.h
+index aca807f..4728f91 100644
+--- a/src/core/sali.h
++++ b/src/core/sali.h
+@@ -1,4 +1,5 @@
+ #include "wrappers/null_output.hpp"
++#include "wrappers/retry_stats.hpp"
+ #ifndef __SALI_H__
+ #define __SALI_H__
+ 
+@@ -520,11 +521,14 @@ public:
+     }
+ 
+     bool at(const T &key, P &value) {
++      INDEX_BENCH_RETRY_STATS_INC(kReadOps);
+       EpochGuard guard(this);
+       int restartCount = 0;
+       restart:
+-      if (restartCount++)
++      if (restartCount++) {
++        INDEX_BENCH_RETRY_STATS_INC(kReadRestarts);
+         yield(restartCount);
++      }
+       bool needRestart = false;
+ 
+       // for lock coupling
+@@ -846,11 +850,14 @@ public:
+     }
+ 
+     bool update(const T &key, const P &value) {
++      INDEX_BENCH_RETRY_STATS_INC(kUpdateOps);
+       EpochGuard guard(this);
+       int restartCount = 0;
+       restart:
+-      if (restartCount++)
++      if (restartCount++) {
++        INDEX_BENCH_RETRY_STATS_INC(kUpdateRestarts);
+         yield(restartCount);
++      }
+       bool needRestart = false;
+ 
+       // for lock coupling

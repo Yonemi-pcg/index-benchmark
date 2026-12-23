@@ -129,6 +129,7 @@ UNITS = {
     "ops": [(1, "ops/s"), (1e3, "Kops/s"), (1e6, "Mops/s"), (1e9, "Gops/s")],
     "time": [(1, "ns"), (1e3, "µs"), (1e6, "ms"), (1e9, "s")],
     "bytes": [(1, "B"), (2**10, "KiB"), (2**20, "MiB"), (2**30, "GiB")],
+    "restarts": [(1, "restarts/op")],
 }
 
 # styles distinguishable in grayscale (Okabe-Ito colors with markers/patterns)
@@ -309,6 +310,11 @@ class MetricSpec:
         """Return a default axis label without units."""
         if self.metric == "Throughput":
             return "Throughput" if self.op in (None, "Total") else f"{self.op} throughput"
+        if self.metric == "Restarts":
+            if self.op in (None, "Total"):
+                return "Restarts"
+            causes = {"ReadLocked": "Read restarts (locked)", "ReadVersion": "Read restarts (modified)"}
+            return causes.get(self.op, f"{self.op} restarts")
         if self.metric == "Memory":
             if self.op is None:
                 return "Memory"
@@ -357,6 +363,12 @@ def parse_metric_spec(
         op = resolve_op(parts[0] if parts else None, "Total")
         return MetricSpec("Throughput", op, "Avg", "ops")
 
+    if name == "restarts":
+        if len(parts) > 1:
+            raise ValueError(f"invalid metric specification in {option}: {spec}")
+        op = resolve_op(parts[0] if parts else None, "Total")
+        return MetricSpec("Restarts", op, "PerOp", "restarts")
+
     if name == "memory":
         if len(parts) > 1:
             raise ValueError(f"invalid metric specification in {option}: {spec}")
@@ -388,7 +400,7 @@ def parse_metric_spec(
             )
         return MetricSpec("Latency", resolve_op(op, "Total"), quantile, "time")
 
-    raise ValueError(f"unknown metric in {option}: {name} (use throughput, latency, or memory)")
+    raise ValueError(f"unknown metric in {option}: {name} (use throughput, latency, memory, or restarts)")
 
 
 def parse_box_quantiles(
@@ -1042,7 +1054,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-y",
         help="a metric: throughput[:OP], latency[:OP]:QUANTILE, latency[:OP] (with -x "
-        "percentile or --kind box), or memory[:Used|Allocated] (OP defaults to Total; omit it "
+        "percentile or --kind box), memory[:Used|Allocated], or restarts[:OP] (restarts per "
+        "operation from bin/run_retry_stats.sh; OP also accepts ReadLocked and ReadVersion) "
+        "(OP defaults to Total; omit it "
         f"if -x, --series, or --along is '{OP}')",
     )
     parser.add_argument(

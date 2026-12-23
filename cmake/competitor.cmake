@@ -132,3 +132,37 @@ function(index_bench_suppress_output)
     file(WRITE "${FILE}" "#include \"wrappers/null_output.hpp\"\n${CONTENT}")
   endforeach()
 endfunction()
+
+#------------------------------------------------------------------------------#
+# Counters of concurrency-control retries
+#------------------------------------------------------------------------------#
+# `INDEX_BENCH_RETRY_STATS=ON` counts operations and their restarts caused by
+# concurrency conflicts in patched competitors (ALEX-OLC and SALI), and prints
+# the totals to the standard error at process exit (see
+# `include/wrappers/retry_stats.hpp`). The counting code is always inserted into
+# the fetched sources, but it is a no-op unless this option is enabled.
+
+option(
+  INDEX_BENCH_RETRY_STATS
+  "Count restarts caused by concurrency conflicts in ALEX-OLC and SALI"
+  OFF
+)
+
+# Apply `competitors/<name>/retry_stats.patch` to fetched sources once. The
+# patch is applied separately from other patches to handle previously patched
+# sources, and `MARKER_FILE` is checked to avoid applying it twice.
+function(index_bench_apply_retry_stats_patch NAME SOURCE_ROOT MARKER_FILE)
+  file(READ "${MARKER_FILE}" CONTENT)
+  if(CONTENT MATCHES "wrappers/retry_stats.hpp")
+    return()
+  endif()
+  execute_process(
+    COMMAND git apply --whitespace=nowarn "${PROJECT_SOURCE_DIR}/competitors/${NAME}/retry_stats.patch"
+    WORKING_DIRECTORY "${SOURCE_ROOT}"
+    RESULT_VARIABLE PATCH_RESULT
+  )
+  if(NOT PATCH_RESULT EQUAL 0)
+    message(FATAL_ERROR "[${NAME}] Failed to apply `retry_stats.patch`.")
+  endif()
+  message(STATUS "[${NAME}] Counters of concurrency-control retries have been inserted.")
+endfunction()

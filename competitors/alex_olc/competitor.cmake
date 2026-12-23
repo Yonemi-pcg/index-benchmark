@@ -74,6 +74,13 @@ if(NOT CONTENT MATCHES "INDEX_BENCH_ALEX_OLC_NO_LOOKUP_STATS")
   file(WRITE "${SOURCE_DIR}/alex_nodes.h" "${CONTENT}")
 endif()
 
+# insert counters of concurrency-control retries (see `retry_stats.patch` and
+# `include/wrappers/retry_stats.hpp`); they are compiled only with
+# `INDEX_BENCH_RETRY_STATS=ON`
+index_bench_apply_retry_stats_patch(
+  "${COMPETITOR}" "${${COMPETITOR}_SOURCE_DIR}" "${SOURCE_DIR}/alex_nodes.h"
+)
+
 #------------------------------------------------------------------------------#
 # Build targets
 #------------------------------------------------------------------------------#
@@ -94,6 +101,9 @@ if(NOT TARGET ${ORGANIZATION}::${COMPETITOR})
     target_compile_definitions(${COMPETITOR} INTERFACE
       INDEX_BENCH_ALEX_OLC_NO_LOOKUP_STATS
     )
+  endif()
+  if(${INDEX_BENCH_RETRY_STATS})
+    target_compile_definitions(${COMPETITOR} INTERFACE INDEX_BENCH_RETRY_STATS)
   endif()
 endif()
 

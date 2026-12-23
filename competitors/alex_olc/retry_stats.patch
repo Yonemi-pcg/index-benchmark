@@ -1,0 +1,67 @@
+diff --git a/src/alex.h b/src/alex.h
+index a549315..e1ed805 100644
+--- a/src/alex.h
++++ b/src/alex.h
+@@ -1325,6 +1325,7 @@ public:
+   // This avoids the overhead of creating an iterator
+   // Returns null pointer if there is no exact match of the key
+   bool get_payload(const T &key, P *payload) const {
++    INDEX_BENCH_RETRY_STATS_INC(kReadOps);
+     EpochGuard guard;
+     do {
+       data_node_type *leaf = get_leaf(key);
+@@ -1332,10 +1333,12 @@ public:
+       auto ret_flag = leaf->find_payload(key, payload, &found);
+       if (ret_flag == true)
+         return found; // ret_flag == true means no concurrency conlict occurs
++      INDEX_BENCH_RETRY_STATS_INC(kReadRestarts);
+     } while (true);
+   }
+ 
+   bool update(const T &key, const P &payload) const {
++    INDEX_BENCH_RETRY_STATS_INC(kUpdateOps);
+     EpochGuard guard;
+     do {
+       data_node_type *leaf = get_leaf(key);
+@@ -1343,6 +1346,7 @@ public:
+       auto ret_flag = leaf->update(key, payload, &updated);
+       if (ret_flag == true)
+         return updated; // ret_flag == true means no concurrency conlict occurs
++      INDEX_BENCH_RETRY_STATS_INC(kUpdateRestarts);
+     } while (true);
+   }
+ 
+diff --git a/src/alex_nodes.h b/src/alex_nodes.h
+index f02a90c..bfb8eb2 100644
+--- a/src/alex_nodes.h
++++ b/src/alex_nodes.h
+@@ -1,4 +1,5 @@
+ #include "wrappers/null_output.hpp"
++#include "wrappers/retry_stats.hpp"
+ // Copyright (c) Microsoft Corporation.
+ // Licensed under the MIT license.
+ 
+@@ -1584,8 +1585,10 @@ public:
+   bool find_payload(const T &key, P *payload, bool *found) {
+     uint32_t version;
+     if (test_lock_set(
+-            version)) // Test whether the lock is set and record the version
++            version)) { // Test whether the lock is set and record the version
++      INDEX_BENCH_RETRY_STATS_INC(kReadRestartsLocked);
+       return false;
++    }
+ #ifndef INDEX_BENCH_ALEX_OLC_NO_LOOKUP_STATS
+     num_lookups_++;
+ #endif
+@@ -1600,8 +1603,10 @@ public:
+       *found = false;
+     }
+     if (test_lock_version_change(
+-            version)) // Test whether the version is changed or not
++            version)) { // Test whether the version is changed or not
++      INDEX_BENCH_RETRY_STATS_INC(kReadRestartsVersion);
+       return false;
++    }
+     return true;
+   }
+ 

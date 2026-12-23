@@ -37,6 +37,13 @@ if(NOT EXISTS "${PATCHED_FLAG}")
   message(STATUS "[${COMPETITOR}] The fetched sources have been patched.")
 endif()
 
+# insert counters of concurrency-control retries (see `retry_stats.patch` and
+# `include/wrappers/retry_stats.hpp`); they are compiled only with
+# `INDEX_BENCH_RETRY_STATS=ON`
+index_bench_apply_retry_stats_patch(
+  "${COMPETITOR}" "${${COMPETITOR}_SOURCE_DIR}" "${SOURCE_DIR}/sali.h"
+)
+
 #------------------------------------------------------------------------------#
 # Build targets
 #------------------------------------------------------------------------------#
@@ -53,6 +60,9 @@ if(NOT TARGET ${ORGANIZATION}::${COMPETITOR})
   target_link_libraries(${COMPETITOR} INTERFACE
     TBB::tbb
   )
+  if(${INDEX_BENCH_RETRY_STATS})
+    target_compile_definitions(${COMPETITOR} INTERFACE INDEX_BENCH_RETRY_STATS)
+  endif()
 endif()
 
 #------------------------------------------------------------------------------#
