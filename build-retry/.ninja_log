@@ -1,5 +1,5 @@
 # ninja log v7
-2	13	1797989276045698905	/home/yonemitsu/index/index-benchmark/build-retry/CMakeFiles/cmake.verify_globs	736c4acba3378f3f
+2	12	1798110521439544396	/home/yonemitsu/index/index-benchmark/build-retry/CMakeFiles/cmake.verify_globs	736c4acba3378f3f
 26	78	1797987168281748731	_deps/yaml-cpp-build/CMakeFiles/yaml-cpp.dir/src/null.cpp.o	19d2ffa950042d1d
 21	360	1797987168276748737	_deps/yaml-cpp-build/CMakeFiles/yaml-cpp.dir/src/directives.cpp.o	e8efe8ef93c5162
 20	390	1797987168275748739	_deps/yaml-cpp-build/CMakeFiles/yaml-cpp.dir/src/binary.cpp.o	1f82d4f16a6a2ad5
@@ -56,8 +56,8 @@
 18	5728	1797989205394798644	CMakeFiles/index_bench.dir/src/workload/timestamp_workload.cpp.o	84f3045ade034a51
 5985	6071	1797989211361790221	libindex_bench.a	87e4e2c3a3a3df6d
 6071	6144	1797989211447790099	get_dataset_stat	3ea7e5a91c883bd6
-19	48952	1797989205395798643	CMakeFiles/run_bench.dir/src/run_bench.cpp.o	1b1fe5189d7b582b
-48953	49074	1797989254329729562	run_bench	ab083189adbda2ce
-2	12	1798110521439544396	/home/yonemitsu/index/index-benchmark/build-retry/CMakeFiles/cmake.verify_globs	736c4acba3378f3f
 15	49107	1798110521452544378	CMakeFiles/run_bench.dir/src/run_bench.cpp.o	1b1fe5189d7b582b
 49107	49278	1798110570544476508	run_bench	ab083189adbda2ce
+2	12	1798112136097376995	/home/yonemitsu/index/index-benchmark/build-retry/CMakeFiles/cmake.verify_globs	736c4acba3378f3f
+15	48111	1798112136110376978	CMakeFiles/run_bench.dir/src/run_bench.cpp.o	1b1fe5189d7b582b
+48111	48232	1798112184206314910	run_bench	ab083189adbda2ce
