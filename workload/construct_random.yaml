@@ -1,0 +1,13 @@
+workload: construct
+
+partitioned: false
+reversed: false
+
+dataset:
+  type: integer
+  src:
+    type: simulation
+    path: null
+  num: 1e8
+  has_locality: false
+  

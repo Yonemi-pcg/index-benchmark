@@ -469,8 +469,9 @@ INDEX_BENCH_OVERRIDE_MIMALLOC:BOOL=ON
 //A default page size (overridden by the --page_size CLI option)
 INDEX_BENCH_PAGE_SIZE:STRING=1024
 
-//No help, variable specified on the command line.
-INDEX_BENCH_RETRY_STATS:UNINITIALIZED=ON
+//Count restarts caused by concurrency conflicts in ALEX-OLC and
+// SALI
+INDEX_BENCH_RETRY_STATS:BOOL=ON
 
 //Use RDTSCP to generate timestamps.
 INDEX_BENCH_USE_RDTSCP:BOOL=ON
