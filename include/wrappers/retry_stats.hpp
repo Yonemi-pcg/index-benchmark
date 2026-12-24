@@ -22,11 +22,18 @@
  *############################################################################*/
 // Patched competitors (ALEX-OLC and SALI) call `INDEX_BENCH_RETRY_STATS_INC` at
 // the start of each operation and at each restart caused by a concurrency
-// conflict. Each thread counts events in its own thread-local counters without
-// any synchronization, and adds them to global ones when the thread exits.
+// conflict. SALI additionally records its structural modifications (i.e.,
+// subtree rebuilds triggered by inserts) with `INDEX_BENCH_RETRY_STATS_ADD`,
+// `INDEX_BENCH_RETRY_STATS_MAX`, and `INDEX_BENCH_RETRY_STATS_NOW`.
+// Each thread counts events in its own thread-local counters without any
+// synchronization, and adds them to global ones when the thread exits (counters
+// of the `*_max` kinds keep their maximum values instead of sums).
 // The totals are printed to the standard error at process exit as follows:
 //
-//   [retry_stats] read_ops=... read_restarts=... ... update_restarts=...
+//   [retry_stats] read_ops=... read_restarts=... ... rebuild_max_ns=...
+//
+// Note that a value of a `*_ns` counter is the sum of elapsed times in each
+// thread (i.e., not wall-clock time).
 //
 // The counters are compiled only if `INDEX_BENCH_RETRY_STATS` is defined (i.e.,
 // `-DINDEX_BENCH_RETRY_STATS=ON` in CMake); otherwise, the macro is a no-op.
@@ -35,6 +42,7 @@
 
 // C++ standard libraries
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -55,14 +63,64 @@ enum Counter : size_t {
   kUpdateOps,
   /// The number of restarts of update operations (e.g., failed lock attempts).
   kUpdateRestarts,
+  /// The number of insert operations (SALI only).
+  kInsertOps,
+  /// The number of restarts of insert operations (SALI only).
+  kInsertRestarts,
+  /// Inserts that hit an occupied slot and created a child node (SALI only).
+  kInsertConflicts,
+  /// Subtree rebuilds decided after conflicts (SALI only).
+  kRebuildTriggers,
+  /// Rebuilds given up because another thread locked a part of the subtree.
+  kRebuildAborts,
+  /// Rebuilds completed (i.e., new subtrees were installed).
+  kRebuilds,
+  /// Completed rebuilds of the root (i.e., the entire tree).
+  kRebuildsRoot,
+  /// Completed rebuilds of children of the root.
+  kRebuildsDepth1,
+  /// The total number of keys in rebuilt subtrees.
+  kRebuildKeys,
+  /// The maximum number of keys in a rebuilt subtree.
+  kRebuildMaxKeys,
+  /// Time to lock and collect subtrees in completed rebuilds [ns].
+  kRebuildScanNs,
+  /// Time to build new subtrees [ns].
+  kRebuildBuildNs,
+  /// Time to install new subtrees into their parents [ns].
+  kRebuildInstallNs,
+  /// Total time of completed rebuilds [ns].
+  kRebuildNs,
+  /// The maximum time of a single rebuild [ns].
+  kRebuildMaxNs,
+  /// Time spent in aborted rebuilds [ns].
+  kRebuildAbortNs,
+  /// The number of advanced epochs in the epoch-based reclamation (SALI only).
+  kEpochAdvances,
   /// The number of counter kinds.
   kCounterNum,
 };
 
+/// @brief Whether each counter keeps a maximum value instead of a sum.
+inline constexpr bool kIsMax[kCounterNum] = {
+    false, false, false, false, false, false,  // reads and updates
+    false, false, false,                       // inserts
+    false, false, false, false, false,         // rebuild counts
+    false, true,                               // rebuilt keys
+    false, false, false, false, true, false,   // rebuild times
+    false,                                     // epochs
+};
+static_assert(kIsMax[kRebuildMaxKeys] && kIsMax[kRebuildMaxNs] && !kIsMax[kRebuildNs]);
+static_assert(!kIsMax[kRebuildAbortNs] && !kIsMax[kEpochAdvances]);
+
 /// @brief Labels of counters in outputs.
 inline constexpr const char *kLabels[kCounterNum] = {
-    "read_ops",       "read_restarts", "read_restarts_locked", "read_restarts_version",
-    "update_ops",     "update_restarts",
+    "read_ops",           "read_restarts",       "read_restarts_locked", "read_restarts_version",
+    "update_ops",         "update_restarts",     "insert_ops",           "insert_restarts",
+    "insert_conflicts",   "rebuild_triggers",    "rebuild_aborts",       "rebuilds",
+    "rebuilds_root",      "rebuilds_depth1",     "rebuild_keys",         "rebuild_max_keys",
+    "rebuild_scan_ns",    "rebuild_build_ns",    "rebuild_install_ns",   "rebuild_ns",
+    "rebuild_max_ns",     "rebuild_abort_ns",    "epoch_advances",
 };
 
 /// @brief Global counters to accumulate thread-local ones.
@@ -78,7 +136,14 @@ struct alignas(64) LocalCounters {
   ~LocalCounters()
   {
     for (size_t i = 0; i < kCounterNum; ++i) {
-      if (cnt[i] > 0) {
+      if (cnt[i] == 0) continue;
+      if (kIsMax[i]) {
+        auto cur = global_counters[i].load(std::memory_order_relaxed);
+        while (cur < cnt[i] && !global_counters[i].compare_exchange_weak(  //
+                                   cur, cnt[i], std::memory_order_relaxed)) {
+          // retry with the updated value
+        }
+      } else {
         global_counters[i].fetch_add(cnt[i], std::memory_order_relaxed);
       }
     }
@@ -124,14 +189,49 @@ struct Reporter {
 /// @brief The reporter instance shared by all the translation units.
 inline Reporter reporter{};
 
+/**
+ * @return The current time of a monotonic clock in nanoseconds.
+ */
+inline auto
+Now()  //
+    -> uint64_t
+{
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count());
+}
+
+/**
+ * @brief Keep the maximum value in a thread-local counter.
+ *
+ */
+inline void
+KeepMax(  //
+    const Counter kind,
+    const uint64_t val)
+{
+  auto &cnt = Local().cnt[kind];
+  if (cnt < val) cnt = val;
+}
+
 }  // namespace dbgroup::index_bench::retry_stats
 
 #define INDEX_BENCH_RETRY_STATS_INC(kind) \
   (++::dbgroup::index_bench::retry_stats::Local().cnt[::dbgroup::index_bench::retry_stats::kind])
+#define INDEX_BENCH_RETRY_STATS_ADD(kind, val)                                                \
+  (::dbgroup::index_bench::retry_stats::Local().cnt[::dbgroup::index_bench::retry_stats::kind] += \
+   static_cast<uint64_t>(val))
+#define INDEX_BENCH_RETRY_STATS_MAX(kind, val) \
+  ::dbgroup::index_bench::retry_stats::KeepMax(  \
+      ::dbgroup::index_bench::retry_stats::kind, static_cast<uint64_t>(val))
+#define INDEX_BENCH_RETRY_STATS_NOW() (::dbgroup::index_bench::retry_stats::Now())
 
 #else  // INDEX_BENCH_RETRY_STATS
 
 #define INDEX_BENCH_RETRY_STATS_INC(kind) ((void)0)
+#define INDEX_BENCH_RETRY_STATS_ADD(kind, val) ((void)0)
+#define INDEX_BENCH_RETRY_STATS_MAX(kind, val) ((void)0)
+#define INDEX_BENCH_RETRY_STATS_NOW() (uint64_t{0})
 
 #endif  // INDEX_BENCH_RETRY_STATS
 

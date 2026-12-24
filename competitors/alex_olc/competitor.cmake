@@ -79,6 +79,7 @@ endif()
 # `INDEX_BENCH_RETRY_STATS=ON`
 index_bench_apply_retry_stats_patch(
   "${COMPETITOR}" "${${COMPETITOR}_SOURCE_DIR}" "${SOURCE_DIR}/alex_nodes.h"
+  "retry_stats.patch" "wrappers/retry_stats.hpp"
 )
 
 #------------------------------------------------------------------------------#

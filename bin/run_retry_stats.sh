@@ -16,7 +16,7 @@
 #   locality,skew,write_ratio,impl,thread,metric,op,stat,value
 #
 # In addition to the outputs of run_bench, each run adds the following rows:
-#   metric=Restarts, stat=PerOp, op=Read|Update|Total|ReadLocked|ReadVersion
+#   metric=Restarts, stat=PerOp, op=Read|Update|Insert|Total|ReadLocked|ReadVersion
 #     value: the number of restarts divided by the number of operations
 #     (ReadLocked/ReadVersion: restarts of reads by their causes, ALEX-OLC only)
 #   metric=Count, stat=Total, op=<counter name>
@@ -106,7 +106,7 @@ EOS
                   c[kv[1]] = kv[2]
                   printf "%s,Count,%s,Total,%s\n", prefix, kv[1], kv[2]
                 }
-                ops = c["read_ops"] + c["update_ops"]
+                ops = c["read_ops"] + c["update_ops"] + c["insert_ops"]
                 if (c["read_ops"] > 0) {
                   printf "%s,Restarts,Read,PerOp,%.9g\n", prefix, c["read_restarts"] / c["read_ops"]
                   # only ALEX-OLC counts the causes of restarts (SALI leaves them zero)
@@ -118,8 +118,11 @@ EOS
                 if (c["update_ops"] > 0) {
                   printf "%s,Restarts,Update,PerOp,%.9g\n", prefix, c["update_restarts"] / c["update_ops"]
                 }
+                if (c["insert_ops"] > 0) {
+                  printf "%s,Restarts,Insert,PerOp,%.9g\n", prefix, c["insert_restarts"] / c["insert_ops"]
+                }
                 if (ops > 0) {
-                  printf "%s,Restarts,Total,PerOp,%.9g\n", prefix, (c["read_restarts"] + c["update_restarts"]) / ops
+                  printf "%s,Restarts,Total,PerOp,%.9g\n", prefix, (c["read_restarts"] + c["update_restarts"] + c["insert_restarts"]) / ops
                 }
               }'
           done

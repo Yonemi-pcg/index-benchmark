@@ -37,11 +37,16 @@ if(NOT EXISTS "${PATCHED_FLAG}")
   message(STATUS "[${COMPETITOR}] The fetched sources have been patched.")
 endif()
 
-# insert counters of concurrency-control retries (see `retry_stats.patch` and
-# `include/wrappers/retry_stats.hpp`); they are compiled only with
-# `INDEX_BENCH_RETRY_STATS=ON`
+# insert counters of concurrency-control retries (see `retry_stats.patch`,
+# `retry_stats_insert.patch`, and `include/wrappers/retry_stats.hpp`); they are
+# compiled only with `INDEX_BENCH_RETRY_STATS=ON`
 index_bench_apply_retry_stats_patch(
   "${COMPETITOR}" "${${COMPETITOR}_SOURCE_DIR}" "${SOURCE_DIR}/sali.h"
+  "retry_stats.patch" "wrappers/retry_stats.hpp"
+)
+index_bench_apply_retry_stats_patch(
+  "${COMPETITOR}" "${${COMPETITOR}_SOURCE_DIR}" "${SOURCE_DIR}/sali.h"
+  "retry_stats_insert.patch" "INDEX_BENCH_RETRY_STATS_INC(kInsertOps)"
 )
 
 #------------------------------------------------------------------------------#

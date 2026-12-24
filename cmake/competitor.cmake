@@ -148,21 +148,22 @@ option(
   OFF
 )
 
-# Apply `competitors/<name>/retry_stats.patch` to fetched sources once. The
-# patch is applied separately from other patches to handle previously patched
-# sources, and `MARKER_FILE` is checked to avoid applying it twice.
-function(index_bench_apply_retry_stats_patch NAME SOURCE_ROOT MARKER_FILE)
+# Apply `competitors/<NAME>/<PATCH_NAME>` to fetched sources once. Each patch is
+# applied separately from other patches to handle previously patched sources,
+# and `MARKER_FILE` is checked for `MARKER` to avoid applying it twice.
+function(index_bench_apply_retry_stats_patch NAME SOURCE_ROOT MARKER_FILE PATCH_NAME MARKER)
   file(READ "${MARKER_FILE}" CONTENT)
-  if(CONTENT MATCHES "wrappers/retry_stats.hpp")
+  string(FIND "${CONTENT}" "${MARKER}" MARKER_POS)
+  if(NOT MARKER_POS EQUAL -1)
     return()
   endif()
   execute_process(
-    COMMAND git apply --whitespace=nowarn "${PROJECT_SOURCE_DIR}/competitors/${NAME}/retry_stats.patch"
+    COMMAND git apply --whitespace=nowarn "${PROJECT_SOURCE_DIR}/competitors/${NAME}/${PATCH_NAME}"
     WORKING_DIRECTORY "${SOURCE_ROOT}"
     RESULT_VARIABLE PATCH_RESULT
   )
   if(NOT PATCH_RESULT EQUAL 0)
-    message(FATAL_ERROR "[${NAME}] Failed to apply `retry_stats.patch`.")
+    message(FATAL_ERROR "[${NAME}] Failed to apply `${PATCH_NAME}`.")
   endif()
-  message(STATUS "[${NAME}] Counters of concurrency-control retries have been inserted.")
+  message(STATUS "[${NAME}] `${PATCH_NAME}` has been applied (counters of concurrency control).")
 endfunction()

@@ -1,0 +1,81 @@
+diff --git a/src/core/sali.h b/src/core/sali.h
+index 4728f91..0f52599 100644
+--- a/src/core/sali.h
++++ b/src/core/sali.h
+@@ -267,6 +267,7 @@ public:
+             bool ret = mCurrentEpoch.compare_exchange_strong(currentEpoch,
+                                                              NEXT_EPOCH[currentEpoch]);
+             if (ret) {
++              INDEX_BENCH_RETRY_STATS_INC(kEpochAdvances);
+               freeForEpochG(NEXT_EPOCH[mCurrentEpoch.load(std::memory_order_acquire)]);
+             }
+           }
+@@ -3014,10 +3015,13 @@ private:
+ 
+     // Node* insert_tree(Node *_node, const T &key, const P &value) {
+     bool insert_tree(const T &key, const P &value) {
++      INDEX_BENCH_RETRY_STATS_INC(kInsertOps);
+       int restartCount = 0;
+       restart:
+-      if (restartCount++)
++      if (restartCount++) {
++        INDEX_BENCH_RETRY_STATS_INC(kInsertRestarts);
+         yield(restartCount);
++      }
+       bool needRestart = false;
+ 
+       constexpr int MAX_DEPTH = 512;
+@@ -3172,6 +3176,7 @@ private:
+       if (!conflict_flag) {
+         return true;
+       }
++      INDEX_BENCH_RETRY_STATS_INC(kInsertConflicts);
+       Node *node_prob_prev = nullptr;
+       Node *node_prob_cur = nullptr;
+       int cur_idx = 0;
+@@ -3232,12 +3237,17 @@ private:
+           }
+         }
+         num_write_probability_trigger++;
++        INDEX_BENCH_RETRY_STATS_INC(kRebuildTriggers);
++        [[maybe_unused]] const uint64_t rs_start_ns = INDEX_BENCH_RETRY_STATS_NOW();
+ 
+         int numKeysCollected = scan_and_destory_tree(
+             node_prob_cur, &keys, &values); // pass the (address) of the ptr
+         if (numKeysCollected < 0) {
++          INDEX_BENCH_RETRY_STATS_INC(kRebuildAborts);
++          INDEX_BENCH_RETRY_STATS_ADD(kRebuildAbortNs, INDEX_BENCH_RETRY_STATS_NOW() - rs_start_ns);
+           return true;
+         }
++        [[maybe_unused]] const uint64_t rs_scan_ns = INDEX_BENCH_RETRY_STATS_NOW();
+ #if COLLECT_TIME
+         auto end_time_scan = std::chrono::high_resolution_clock::now();
+         auto duration_scan = end_time_scan - start_time_scan;
+@@ -3267,6 +3277,7 @@ private:
+         bulk_args args = {numKeysCollected, speed, cur_time, 1, speed / prev_speed};
+ 
+         Node *new_node = build_tree_bulk(keys, values, args);
++        [[maybe_unused]] const uint64_t rs_build_ns = INDEX_BENCH_RETRY_STATS_NOW();
+ 
+ 
+ #if COLLECT_TIME
+@@ -3326,6 +3337,19 @@ private:
+         } else { // new node is the root, need to update it
+           root = new_node;
+         }
++        {
++          [[maybe_unused]] const uint64_t rs_end_ns = INDEX_BENCH_RETRY_STATS_NOW();
++          INDEX_BENCH_RETRY_STATS_INC(kRebuilds);
++          if (node_prob_prev == nullptr) INDEX_BENCH_RETRY_STATS_INC(kRebuildsRoot);
++          if (cur_idx == 1) INDEX_BENCH_RETRY_STATS_INC(kRebuildsDepth1);
++          INDEX_BENCH_RETRY_STATS_ADD(kRebuildKeys, numKeysCollected);
++          INDEX_BENCH_RETRY_STATS_MAX(kRebuildMaxKeys, numKeysCollected);
++          INDEX_BENCH_RETRY_STATS_ADD(kRebuildScanNs, rs_scan_ns - rs_start_ns);
++          INDEX_BENCH_RETRY_STATS_ADD(kRebuildBuildNs, rs_build_ns - rs_scan_ns);
++          INDEX_BENCH_RETRY_STATS_ADD(kRebuildInstallNs, rs_end_ns - rs_build_ns);
++          INDEX_BENCH_RETRY_STATS_ADD(kRebuildNs, rs_end_ns - rs_start_ns);
++          INDEX_BENCH_RETRY_STATS_MAX(kRebuildMaxNs, rs_end_ns - rs_start_ns);
++        }
+ 
+       }        // end REBUILD
+ 
