@@ -48,7 +48,8 @@ COUNTERS=(
   insert_conflicts rebuild_triggers rebuild_aborts rebuilds
   rebuilds_root rebuilds_depth1 rebuild_keys rebuild_max_keys
   rebuild_scan_ns rebuild_build_ns rebuild_install_ns rebuild_ns
-  rebuild_max_ns rebuild_abort_ns epoch_advances
+  rebuild_max_ns rebuild_abort_ns epoch_advances rebuild_skips
+  rebuild_skip_ns
 )
 
 TMP_DIR="$(mktemp -d --tmpdir index_bench-XXXXXXXX)"

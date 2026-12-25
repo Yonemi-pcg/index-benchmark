@@ -1,0 +1,57 @@
+diff --git a/src/core/sali.h b/src/core/sali.h
+index 0f52599..bf500fe 100644
+--- a/src/core/sali.h
++++ b/src/core/sali.h
+@@ -2969,6 +2969,10 @@ private:
+       bfs.push_back(_subroot);
+       bool needRestart = false;
+       //int count=0;
++#ifdef INDEX_BENCH_SALI_MAX_REBUILD_KEYS
++      // index-benchmark: give up rebuilding subtrees with too many keys
++      int64_t num_data_entries = 0;
++#endif
+ 
+       while (!bfs.empty()) {
+         Node *node = bfs.front();
+@@ -2990,6 +2994,15 @@ private:
+           if (node->items[i].entry_type == 1) { // child
+             bfs.push_back(node->items[i].comp.child);
+           }
++#ifdef INDEX_BENCH_SALI_MAX_REBUILD_KEYS
++          else if (node->items[i].entry_type == 2
++                   && ++num_data_entries > (INDEX_BENCH_SALI_MAX_REBUILD_KEYS)) {
++            for (auto &n: lockedItems) {
++              n->writeUnlock();
++            }
++            return -2;
++          }
++#endif
+         }
+       } // end while
+ 
+@@ -3239,9 +3252,25 @@ private:
+         num_write_probability_trigger++;
+         INDEX_BENCH_RETRY_STATS_INC(kRebuildTriggers);
+         [[maybe_unused]] const uint64_t rs_start_ns = INDEX_BENCH_RETRY_STATS_NOW();
++#ifdef INDEX_BENCH_SALI_MAX_REBUILD_KEYS
++        // index-benchmark: never rebuild this subtree again if it is too large
++        if (static_cast<int64_t>(prev_size) > (INDEX_BENCH_SALI_MAX_REBUILD_KEYS)) {
++          node_prob_cur->fixed = 1;
++          INDEX_BENCH_RETRY_STATS_INC(kRebuildSkips);
++          return true;
++        }
++#endif
+ 
+         int numKeysCollected = scan_and_destory_tree(
+             node_prob_cur, &keys, &values); // pass the (address) of the ptr
++#ifdef INDEX_BENCH_SALI_MAX_REBUILD_KEYS
++        if (numKeysCollected == -2) {  // exceeded the limit during scanning
++          node_prob_cur->fixed = 1;
++          INDEX_BENCH_RETRY_STATS_INC(kRebuildSkips);
++          INDEX_BENCH_RETRY_STATS_ADD(kRebuildSkipNs, INDEX_BENCH_RETRY_STATS_NOW() - rs_start_ns);
++          return true;
++        }
++#endif
+         if (numKeysCollected < 0) {
+           INDEX_BENCH_RETRY_STATS_INC(kRebuildAborts);
+           INDEX_BENCH_RETRY_STATS_ADD(kRebuildAbortNs, INDEX_BENCH_RETRY_STATS_NOW() - rs_start_ns);

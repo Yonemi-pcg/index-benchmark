@@ -97,6 +97,10 @@ enum Counter : size_t {
   kRebuildAbortNs,
   /// The number of advanced epochs in the epoch-based reclamation (SALI only).
   kEpochAdvances,
+  /// Rebuilds skipped because subtrees exceeded INDEX_BENCH_SALI_MAX_REBUILD_KEYS.
+  kRebuildSkips,
+  /// Time spent in skipped rebuilds (i.e., partial scans) [ns].
+  kRebuildSkipNs,
   /// The number of counter kinds.
   kCounterNum,
 };
@@ -109,9 +113,11 @@ inline constexpr bool kIsMax[kCounterNum] = {
     false, true,                               // rebuilt keys
     false, false, false, false, true, false,   // rebuild times
     false,                                     // epochs
+    false, false,                              // skipped rebuilds
 };
 static_assert(kIsMax[kRebuildMaxKeys] && kIsMax[kRebuildMaxNs] && !kIsMax[kRebuildNs]);
-static_assert(!kIsMax[kRebuildAbortNs] && !kIsMax[kEpochAdvances]);
+static_assert(!kIsMax[kRebuildAbortNs] && !kIsMax[kEpochAdvances] && !kIsMax[kRebuildSkipNs]);
+static_assert(sizeof(kIsMax) / sizeof(kIsMax[0]) == kCounterNum);
 
 /// @brief Labels of counters in outputs.
 inline constexpr const char *kLabels[kCounterNum] = {
@@ -120,7 +126,8 @@ inline constexpr const char *kLabels[kCounterNum] = {
     "insert_conflicts",   "rebuild_triggers",    "rebuild_aborts",       "rebuilds",
     "rebuilds_root",      "rebuilds_depth1",     "rebuild_keys",         "rebuild_max_keys",
     "rebuild_scan_ns",    "rebuild_build_ns",    "rebuild_install_ns",   "rebuild_ns",
-    "rebuild_max_ns",     "rebuild_abort_ns",    "epoch_advances",
+    "rebuild_max_ns",     "rebuild_abort_ns",    "epoch_advances",       "rebuild_skips",
+    "rebuild_skip_ns",
 };
 
 /// @brief Global counters to accumulate thread-local ones.

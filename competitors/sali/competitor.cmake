@@ -49,6 +49,17 @@ index_bench_apply_retry_stats_patch(
   "retry_stats_insert.patch" "INDEX_BENCH_RETRY_STATS_INC(kInsertOps)"
 )
 
+# an optional limit on the size of rebuilt subtrees (see `rebuild_cap.patch`);
+# subtrees with more keys than this limit are never rebuilt (0: no limit)
+set(
+  INDEX_BENCH_SALI_MAX_REBUILD_KEYS "0" CACHE STRING
+  "Do not rebuild SALI subtrees with more keys than this value (0: no limit)"
+)
+index_bench_apply_retry_stats_patch(
+  "${COMPETITOR}" "${${COMPETITOR}_SOURCE_DIR}" "${SOURCE_DIR}/sali.h"
+  "rebuild_cap.patch" "INDEX_BENCH_SALI_MAX_REBUILD_KEYS"
+)
+
 #------------------------------------------------------------------------------#
 # Build targets
 #------------------------------------------------------------------------------#
@@ -67,6 +78,15 @@ if(NOT TARGET ${ORGANIZATION}::${COMPETITOR})
   )
   if(${INDEX_BENCH_RETRY_STATS})
     target_compile_definitions(${COMPETITOR} INTERFACE INDEX_BENCH_RETRY_STATS)
+  endif()
+  if(NOT INDEX_BENCH_SALI_MAX_REBUILD_KEYS MATCHES "^[0-9]+$")
+    message(FATAL_ERROR "INDEX_BENCH_SALI_MAX_REBUILD_KEYS must be a non-negative integer.")
+  endif()
+  if(INDEX_BENCH_SALI_MAX_REBUILD_KEYS GREATER 0)
+    target_compile_definitions(${COMPETITOR} INTERFACE
+      INDEX_BENCH_SALI_MAX_REBUILD_KEYS=${INDEX_BENCH_SALI_MAX_REBUILD_KEYS}
+    )
+    message(STATUS "[${COMPETITOR}] Subtrees with more than ${INDEX_BENCH_SALI_MAX_REBUILD_KEYS} keys are never rebuilt.")
   endif()
 endif()
 
